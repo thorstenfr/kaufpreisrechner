@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Miete → Kaufpreis (nur Zinsen)</title>
+  <style>
+    :root{--bg:#f8fafc;--fg:#0f172a;--muted:#475569;--card:#ffffff;--border:#e2e8f0;--accent:#10b981;--accent-ink:#065f46}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,Noto Sans,sans-serif}
+    .wrap{max-width:960px;margin:auto;padding:24px}
+    h1{font-size:clamp(22px,3.2vw,32px);margin:0 0 8px}
+    p.lead{color:var(--muted);margin:4px 0 0}
+    .grid{display:grid;gap:16px}
+    @media (min-width: 800px){.grid.cols-2{grid-template-columns:1fr 1fr}.grid.cols-3{grid-template-columns:repeat(3,1fr)}}
+    .card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:18px}
+    label{display:block;font-size:14px;font-weight:600;color:#1f2937;margin-bottom:6px}
+    input[type="number"]{width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--border);font-size:16px}
+    .hint{font-size:12px;color:var(--muted);margin-top:6px}
+    .kpi{border-radius:14px;border:1px solid var(--border);padding:14px}
+    .kpi.emph{background:#ecfdf5;border-color:#a7f3d0}
+    .kpi .label{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+    .kpi .value{font-size:24px;font-weight:800;margin-top:4px}
+    .kpi .sub{font-size:12px;color:var(--muted);margin-top:4px}
+    .warn{margin-top:12px;border-radius:12px;padding:10px 12px;background:#fff1f2;border:1px solid #fecdd3;color:#9f1239;font-size:14px}
+    .toggle{margin-top:8px;font-size:14px;color:var(--muted);text-decoration:underline;cursor:pointer}
+    footer{font-size:12px;color:var(--muted);margin-top:8px}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Miete → Kaufpreis (nur Zinsen)</h1>
+      <p class="lead">Berechnet den maximalen Kaufpreis <strong>inkl. Kaufnebenkosten</strong>, wenn die <strong>reine Zinslast</strong> (ohne Tilgung) Ihrer Kaltmiete entspricht.</p>
+    </header>
+
+    <div class="grid">
+      <section class="card">
+        <div class="grid cols-2">
+          <div>
+            <label for="rent">Kaltmiete pro Monat (€)</label>
+            <input id="rent" type="number" inputmode="decimal" min="0" step="50" value="900" />
+          </div>
+          <div>
+            <label for="rate">Gewünschter Zinssatz (% p.a.)</label>
+            <input id="rate" type="number" inputmode="decimal" min="0.01" step="0.25" value="3" />
+          </div>
+        </div>
+        <div id="advToggle" class="toggle">Erweiterte Optionen anzeigen</div>
+        <div id="advanced" style="display:none;margin-top:10px">
+          <div class="grid cols-3">
+            <div>
+              <label for="nk">Kaufnebenkosten (% vom reinen Kaufpreis)</label>
+              <input id="nk" type="number" inputmode="decimal" min="0" step="0.5" value="10" />
+              <div class="hint">Typisch 8–12 % (GrESt, Notar, Grundbuch, ggf. Makler)</div>
+            </div>
+            <div class="card" style="padding:10px">
+              <div class="hint">Formeln: <code>Preis_incl_NK = Jahresmiete / (Zins/100)</code>, <code>Preis_excl_NK = Preis_incl_NK / (1 + NK/100)</code></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 style="margin:0 0 12px;font-size:18px">Ergebnis</h2>
+        <div class="grid cols-3">
+          <div class="kpi">
+            <div class="label">Jahresmiete</div>
+            <div id="km_year" class="value">–</div>
+            <div id="km_year_sub" class="sub"></div>
+          </div>
+          <div class="kpi emph">
+            <div class="label" style="color:var(--accent-ink)">Max. Kaufpreis inkl. NK</div>
+            <div id="price_incl" class="value">–</div>
+            <div id="price_incl_sub" class="sub">Nur Zinsen; Zinslast = <span id="rate_sub">–</span>%</div>
+          </div>
+          <div class="kpi">
+            <div class="label">Reiner Kaufpreis (ohne NK)</div>
+            <div id="price_excl" class="value">–</div>
+            <div id="price_excl_sub" class="sub">bei NK = <span id="nk_sub">–</span>%</div>
+          </div>
+        </div>
+        <div id="warn" class="warn" style="display:none">Bitte geben Sie einen Zinssatz größer 0 ein.</div>
+      </section>
+
+      <footer>
+        Hinweis: Diese Rechnung berücksichtigt <strong>keine Tilgung</strong> und keine möglichen Steuer- oder Zinsänderungsrisiken. Sie dient als schnelle Orientierung.
+      </footer>
+    </div>
+  </div>
+
+  <script>
+    const fmtEUR = (n)=> isFinite(n) ? new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR',maximumFractionDigits:0}).format(Math.round(n)) : '–';
+
+    const $ = (id)=> document.getElementById(id);
+    const inputs = ['rent','rate','nk'];
+
+    function calc(){
+      const rent = parseFloat($("rent").value || '0');
+      const rate = parseFloat($("rate").value || '0');
+      const nk = parseFloat($("nk").value || '0');
+
+      const yearly = rent * 12;
+      const r = rate / 100;
+
+      $("km_year").textContent = fmtEUR(yearly);
+      $("km_year_sub").textContent = `${rent.toLocaleString('de-DE')} € × 12`;
+      $("rate_sub").textContent = isFinite(rate) ? rate.toLocaleString('de-DE') : '–';
+      $("nk_sub").textContent = isFinite(nk) ? nk.toLocaleString('de-DE') : '–';
+
+      if(!r || r <= 0){
+        $("price_incl").textContent = '–';
+        $("price_excl").textContent = '–';
+        $("warn").style.display = 'block';
+        return;
+      }
+
+      $("warn").style.display = 'none';
+
+      const priceIncl = yearly / r; // inkl. NK
+      const priceExcl = priceIncl / (1 + nk/100); // ohne NK
+
+      $("price_incl").textContent = fmtEUR(priceIncl);
+      $("price_excl").textContent = fmtEUR(priceExcl);
+      $("price_incl_sub").innerHTML = `Nur Zinsen; Zinslast = <span id="rate_sub">${rate.toLocaleString('de-DE')}</span>%`;
+      $("price_excl_sub").innerHTML = `bei NK = <span id="nk_sub">${nk.toLocaleString('de-DE')}</span>%`;
+    }
+
+    inputs.forEach(id=> $(id).addEventListener('input', calc));
+    $("advToggle").addEventListener('click', ()=>{
+      const adv = $("advanced");
+      const open = adv.style.display !== 'none';
+      adv.style.display = open ? 'none' : 'block';
+      document.getElementById('advToggle').textContent = open ? 'Erweiterte Optionen anzeigen' : 'Erweiterte Optionen ausblenden';
+    });
+
+    // initial render
+    calc();
+  </script>
+</body>
+</html>
